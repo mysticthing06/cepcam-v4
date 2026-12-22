@@ -1,0 +1,1 @@
+# CepCam proguard rules
