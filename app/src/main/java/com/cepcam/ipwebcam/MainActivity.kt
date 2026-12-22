@@ -9,11 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.ImageFormat
 import android.graphics.Matrix
-import android.graphics.Rect
-import android.graphics.YuvImage
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Bundle
@@ -439,6 +435,7 @@ class MainActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             val analysis = ImageAnalysis.Builder()
                 .setTargetResolution(targetSize)
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build().also { ia ->
                     ia.setAnalyzer(analysisExecutor) { image ->
@@ -583,33 +580,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun imageProxyToJpeg(image: ImageProxy, quality: Int): ByteArray? {
         return try {
-            val yBuffer = image.planes[0].buffer
-            val uBuffer = image.planes[1].buffer
-            val vBuffer = image.planes[2].buffer
-            val ySize = yBuffer.remaining()
-            val uSize = uBuffer.remaining()
-            val vSize = vBuffer.remaining()
-            val nv21 = ByteArray(ySize + uSize + vSize)
-            yBuffer.get(nv21, 0, ySize)
-            vBuffer.get(nv21, ySize, vSize)
-            uBuffer.get(nv21, ySize + vSize, uSize)
-
-            val yuvImage = YuvImage(nv21, ImageFormat.NV21, image.width, image.height, null)
-            val rawOut = ByteArrayOutputStream()
-            yuvImage.compressToJpeg(Rect(0, 0, image.width, image.height), quality, rawOut)
-            val rawBytes = rawOut.toByteArray()
-
+            val rawBmp = image.toBitmap()
             val rotation = image.imageInfo.rotationDegrees
-            if (rotation == 0) return rawBytes
-
-            val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return rawBytes
-            val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-            val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
-            val rotOut = ByteArrayOutputStream()
-            rotated.compress(Bitmap.CompressFormat.JPEG, quality, rotOut)
-            bmp.recycle()
-            rotated.recycle()
-            rotOut.toByteArray()
+            val finalBmp = if (rotation != 0) {
+                val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+                Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, matrix, true)
+            } else {
+                rawBmp
+            }
+            val out = ByteArrayOutputStream()
+            finalBmp.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            if (finalBmp !== rawBmp) rawBmp.recycle()
+            finalBmp.recycle()
+            out.toByteArray()
         } catch (_: Exception) {
             null
         }
